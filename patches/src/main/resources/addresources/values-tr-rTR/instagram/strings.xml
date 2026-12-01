@@ -27,6 +27,7 @@
     <!-- Ghost Section -->
     <string name="piko_category_ghost">Görünmez mod</string>
     <string name="piko_view_stories_anonymously">Hikayeleri anonim olarak görüntüle</string>
+    <string name="piko_pause_reels_watch_history">Reels izleme geçmişini duraklat</string>
     <string name="piko_view_live_anonymously">Canlı yayınları anonim olarak görüntüle</string>
     <string name="piko_disable_typing_status">Yazıyor durumunu devre dışı bırak</string>
     <string name="piko_disable_screenshot_detection">Ekran görüntüsü tespitini devre dışı bırak</string>
@@ -153,12 +154,8 @@
     <string name="piko_hidden_chats_desc">Sohbet menüsüne, sohbeti her hesap için ayrı bir özel gelen kutusuna taşıyan bir gizle seçeneği ekler.</string>
     <string name="piko_hidden_chats_hidden">Sohbet gizlendi</string>
     <string name="piko_hidden_chats_unhidden">Sohbet görünür</string>
-    <string name="piko_hidden_chats_opened">Gizli sohbetler</string>
-    <string name="piko_hidden_chats_closed">Gelen kutunuza geri döndünüz</string>
     <string name="piko_hidden_chats_mute">Gizli sohbetleri sessize al</string>
     <string name="piko_hidden_chats_mute_desc">Gizlediğiniz sohbetlerden gelen mesajlar için bildirimleri gösterme</string>
-    <string name="piko_hidden_chats_taps">Gizli sohbetleri açmak için dokun</string>
-    <string name="piko_hidden_chats_taps_desc">Gelen kutusu ile gizli sohbetler arasında geçiş yapmak için mesajlar düğmesine arka arkaya bu kadar kez dokunun</string>
     <!-- DM Section -->
     <string name="piko_category_dm">Mesajlar</string>
     <string name="piko_disable_disappearing_messages_gesture">Kaybolan mesajlar için kaydırma hareketini devre dışı bırak</string>
@@ -353,9 +350,6 @@
     <string name="piko_action_bar_button_settings_icon">Ayarlar simgesi</string>
     <string name="piko_action_bar_button_ghost_mode_icon">Görünmez mod simgesi</string>
     <string name="piko_action_bar_button_jump_oldest_icon">En eski mesaja atlama simgesi</string>
-    <string name="piko_jump_oldest_started">En eski mesaja atlanıyor, iptal etmek için tekrar dokunun</string>
-    <string name="piko_jump_oldest_cancelled">İptal edildi</string>
-    <string name="piko_jump_oldest_stopped">Eski mesajları bekleme işlemi durduruldu. Tekrar denemek için tekrar dokunun.</string>
     <string name="piko_action_bar_button_profile_info_icon">Profil bilgisi simgesi</string>
     <string name="piko_action_bar_button_create_icon">Oluştur simgesi</string>
     <string name="piko_action_bar_button_notifications_icon">Bildirimler simgesi</string>
