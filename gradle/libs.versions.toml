@@ -1,4 +1,5 @@
 [versions]
+morphe-patcher = "2.8.2"
 morphe-patches-library = "2.3.3"
 smali = "a68ae1212f"
 annotation = "1.9.1"
