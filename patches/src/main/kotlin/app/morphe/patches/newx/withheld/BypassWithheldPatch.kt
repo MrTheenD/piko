@@ -158,6 +158,15 @@ val newXBypassWithheldStandalonePatch =
             trimmed.isEmpty() || trimmed.startsWith("http://") || trimmed.startsWith("https://")
         }
 
+        val debugLogging by booleanOption(
+            key = "debugLogging",
+            default = true,
+            title = "Export diagnostic logs to Downloads",
+            description =
+                "Writes redacted GraphQL/relay routing traces to Downloads/withheld_bypass_*.txt " +
+                    "and logcat (no tokens, cookies, or post text).",
+        )
+
         execute {
             val configuredRelayUrl = relayUrl?.trim().orEmpty()
             if (configuredRelayUrl != DEFAULT_RELAY_URL) {
@@ -185,6 +194,12 @@ val newXBypassWithheldStandalonePatch =
                     definingClass = WITHHELD_BYPASS_DESCRIPTOR,
                     name = "defaultFallbackUrl",
                 ).method.returnEarly(configuredFallbackUrl)
+            }
+            if (debugLogging == false) {
+                Fingerprint(
+                    definingClass = WITHHELD_BYPASS_DESCRIPTOR,
+                    name = "defaultDebugLogging",
+                ).method.returnEarly(false)
             }
 
             val buildMethod = OkHttpBuilderBuildFingerprint.method

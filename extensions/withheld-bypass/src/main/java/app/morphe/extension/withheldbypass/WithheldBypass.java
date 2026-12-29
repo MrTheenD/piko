@@ -34,7 +34,19 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import android.content.ContentValues;
+import android.content.Context;
+import android.net.Uri;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.util.Log;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import okhttp3.CertificatePinner;
 import okhttp3.Credentials;
 import okhttp3.HttpUrl;
@@ -161,6 +173,123 @@ public final class WithheldBypass {
 
     static String defaultFallbackUrl() {
         return DEFAULT_FALLBACK_URL;
+    }
+
+    static boolean defaultDebugLogging() {
+        return true;
+    }
+
+    private static volatile ExecutorService debugLogExecutor;
+    private static volatile Uri debugLogUri;
+    private static volatile File debugLogFallbackFile;
+    private static volatile boolean debugLogInitAttempted;
+    private static volatile String debugLogSessionName;
+
+    private static void debugLog(String tag, String message) {
+        if (!defaultDebugLogging()) {
+            return;
+        }
+        String ts = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
+        final String line = ts + " [" + tag + "] " + message + "\n";
+        try {
+            Log.i("WithheldBypass", "[" + tag + "] " + message);
+        } catch (Throwable ignored) {
+        }
+        try {
+            ExecutorService exec = debugLogExecutor;
+            if (exec == null) {
+                synchronized (WithheldBypass.class) {
+                    if (debugLogExecutor == null) {
+                        debugLogExecutor = Executors.newSingleThreadExecutor();
+                    }
+                    exec = debugLogExecutor;
+                }
+            }
+            exec.execute(() -> appendDebugLogLine(line));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void appendDebugLogLine(String line) {
+        try {
+            Context ctx = getApplicationContextReflective();
+            if (ctx == null) {
+                return;
+            }
+            if (!debugLogInitAttempted) {
+                debugLogInitAttempted = true;
+                String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+                debugLogSessionName = "withheld_bypass_" + stamp + ".txt";
+                try {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.MediaColumns.DISPLAY_NAME, debugLogSessionName);
+                    cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                    debugLogUri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                } catch (Throwable ignored) {
+                    debugLogUri = null;
+                }
+                if (debugLogUri == null) {
+                    File ext = ctx.getExternalFilesDir(null);
+                    if (ext != null) {
+                        debugLogFallbackFile = new File(ext, debugLogSessionName);
+                    }
+                }
+            }
+            byte[] bytes = line.getBytes(StandardCharsets.UTF_8);
+            Uri uri = debugLogUri;
+            if (uri != null) {
+                try (OutputStream out = ctx.getContentResolver().openOutputStream(uri, "wa")) {
+                    if (out != null) {
+                        out.write(bytes);
+                        out.flush();
+                        return;
+                    }
+                }
+            }
+            File fallback = debugLogFallbackFile;
+            if (fallback != null) {
+                try (FileOutputStream fos = new FileOutputStream(fallback, true)) {
+                    fos.write(bytes);
+                    fos.flush();
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    @Nullable
+    private static Context getApplicationContextReflective() {
+        try {
+            Class<?> at = Class.forName("android.app.ActivityThread");
+            Object app = at.getMethod("currentApplication").invoke(null);
+            if (app instanceof Context) {
+                return (Context) app;
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private static String extractTypenamesSummary(@Nullable String json) {
+        if (json == null || json.isEmpty()) {
+            return "[]";
+        }
+        StringBuilder sb = new StringBuilder("[");
+        int idx = 0;
+        int count = 0;
+        String needle = "\"__typename\":\"";
+        while (count < 8 && (idx = json.indexOf(needle, idx)) != -1) {
+            idx += needle.length();
+            int end = json.indexOf('"', idx);
+            if (end == -1) break;
+            if (count > 0) sb.append(',');
+            sb.append(json, idx, Math.min(end, idx + 40));
+            idx = end + 1;
+            count++;
+        }
+        sb.append(']');
+        return sb.toString();
     }
 
     static String getRelayUrl() {
@@ -570,6 +699,14 @@ public final class WithheldBypass {
                 }
             }
             interceptors.add(insertAt, target);
+            if (defaultDebugLogging()) {
+                StringBuilder names = new StringBuilder();
+                for (int i = 0; i < interceptors.size(); i++) {
+                    if (i > 0) names.append(" -> ");
+                    names.append(interceptors.get(i).getClass().getSimpleName());
+                }
+                debugLog("INIT", "interceptors(" + interceptors.size() + ")=" + names);
+            }
             return;
         }
 
@@ -700,6 +837,8 @@ public final class WithheldBypass {
                 if (apiHost && relayBase != null && isReplayable(request)
                         && shouldPreRelay(request, host, path, origUrl)) {
                     Response relayedResp = tryRelay(chain, request, relayBase);
+                    debugLog("PRE-RELAY", request.method() + " " + host + path
+                            + " code=" + (relayedResp != null ? relayedResp.code() : -1));
                     if (relayedResp != null && relayedResp.isSuccessful()) {
                         return maybePatchGraphQlResponse(origUrl, relayedResp);
                     }
@@ -888,13 +1027,23 @@ public final class WithheldBypass {
             @Nullable HttpUrl relayBase
     ) throws IOException {
         if (!isPatchableGraphQlResponse(origUrl, directResp)) {
+            if (isGraphQlPath(origUrl.encodedPath())) {
+                ResponseBody b = directResp.body();
+                debugLog("DIRECT-SKIP", request.method() + " " + origUrl.host() + origUrl.encodedPath()
+                        + " code=" + directResp.code()
+                        + " ct=" + (b != null ? b.contentType() : null)
+                        + " ce=" + directResp.header("Content-Encoding")
+                        + " len=" + (b != null ? b.contentLength() : -2));
+            }
             return directResp;
         }
         ResponseBody body = directResp.body();
         String rawJson;
         try {
             rawJson = readPeekedBodyUtf8(directResp, MAX_JSON_BYTES);
-        } catch (IOException | RuntimeException ignored) {
+        } catch (IOException | RuntimeException ex) {
+            debugLog("DIRECT-PEEK-ERR", request.method() + " " + origUrl.encodedPath()
+                    + " err=" + ex.getClass().getSimpleName() + ":" + ex.getMessage());
             return directResp;
         }
 
@@ -910,10 +1059,31 @@ public final class WithheldBypass {
         );
 
         boolean activeSignal = hasActiveWithheldSignal(rawJson, path);
+        boolean userProfOp = isUserProfileTimelineOperation(path, opName);
+        boolean cursorPresent = hasCursorVar(origUrl, bodyVars);
+        boolean hasContent = hasTimelinePostContent(rawJson);
+        boolean replayable = isReplayable(request);
         boolean emptyProfileTimeline = !activeSignal
                 && relayBase != null
-                && isReplayable(request)
+                && replayable
                 && shouldReplayEmptyUserTimeline(path, opName, origUrl, bodyVars, rawJson);
+
+        debugLog("DIRECT", request.method() + " " + path
+                + " op=" + opName
+                + " qOp=" + origUrl.queryParameter("operationName")
+                + " hdrOp=" + firstNonEmptyHeader(request, "X-APOLLO-OPERATION-NAME", "X-GraphQL-Operation-Name")
+                + " bodyOp=" + bodyOpName
+                + " keys=" + extractLookupKeys(origUrl, bodyVars)
+                + " code=" + directResp.code()
+                + " ce=" + directResp.header("Content-Encoding")
+                + " jsonLen=" + rawJson.length()
+                + " replayable=" + replayable
+                + " sig=" + activeSignal
+                + " profOp=" + userProfOp
+                + " cursor=" + cursorPresent
+                + " hasContent=" + hasContent
+                + " emptyReplay=" + emptyProfileTimeline
+                + " types=" + extractTypenamesSummary(rawJson));
 
         if (!activeSignal && !emptyProfileTimeline) {
             return directResp;
@@ -925,6 +1095,10 @@ public final class WithheldBypass {
 
         if (relayBase != null && isReplayable(request)) {
             Response relayedResp = tryRelay(chain, request, relayBase);
+            debugLog("REPLAY", request.method() + " " + path
+                    + " op=" + opName
+                    + " reason=" + (activeSignal ? "signal" : "emptyProfile")
+                    + " relayCode=" + (relayedResp != null ? relayedResp.code() : -1));
             if (relayedResp != null && relayedResp.isSuccessful()) {
                 if (emptyProfileTimeline) {
                     try {
@@ -1327,8 +1501,10 @@ public final class WithheldBypass {
             if (varsStr != null && !varsStr.isEmpty()) {
                 JSONObject vars = new JSONObject(varsStr);
                 for (String key : keys) {
-                    String val = vars.optString(key, "");
-                    if (!val.isEmpty()) return val;
+                    if (!vars.isNull(key)) {
+                        String val = vars.optString(key, "");
+                        if (!val.isEmpty() && !"null".equalsIgnoreCase(val)) return val;
+                    }
                 }
             }
         } catch (Throwable ignored) {
@@ -1665,15 +1841,15 @@ public final class WithheldBypass {
     }
 
     private static boolean hasCursorVar(@Nullable HttpUrl url, @Nullable JSONObject bodyVars) {
-        if (bodyVars != null) {
-            String c = bodyVars.optString("cursor", "");
-            if (!c.isEmpty()) {
+        if (bodyVars != null && !bodyVars.isNull("cursor")) {
+            String c = bodyVars.optString("cursor", "").trim();
+            if (!c.isEmpty() && !"null".equalsIgnoreCase(c)) {
                 return true;
             }
         }
         if (url != null) {
             String c = extractStringVar(url, "cursor");
-            return c != null && !c.isEmpty();
+            return c != null && !c.trim().isEmpty() && !"null".equalsIgnoreCase(c.trim());
         }
         return false;
     }
@@ -1775,9 +1951,11 @@ public final class WithheldBypass {
         }
         if (bodyVars != null) {
             for (String key : keys) {
-                String val = bodyVars.optString(key, "");
-                if (!val.isEmpty()) {
-                    return val;
+                if (!bodyVars.isNull(key)) {
+                    String val = bodyVars.optString(key, "");
+                    if (!val.isEmpty() && !"null".equalsIgnoreCase(val)) {
+                        return val;
+                    }
                 }
             }
         }
