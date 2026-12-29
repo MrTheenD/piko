@@ -54,6 +54,7 @@ private val COMPATIBILITY_NEW_X =
             AppTarget(version = "12.46.1-prod.01", minSdk = 29),
             AppTarget(version = "12.47.0-prod.01", minSdk = 29),
             AppTarget(version = "12.48.1-prod.01", minSdk = 29),
+            AppTarget(version = "12.54.3-prod.01", minSdk = 29),
         ),
     )
 

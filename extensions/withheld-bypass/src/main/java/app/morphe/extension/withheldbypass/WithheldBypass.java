@@ -1563,6 +1563,11 @@ public final class WithheldBypass {
         if (s.startsWith("Get") && s.length() > 3) {
             s = s.substring(3);
         }
+        if (s.length() > 2
+                && s.charAt(s.length() - 2) == 'V'
+                && Character.isDigit(s.charAt(s.length() - 1))) {
+            s = s.substring(0, s.length() - 2);
+        }
         if (s.endsWith("Query") && s.length() > 5) {
             s = s.substring(0, s.length() - 5);
         }
@@ -1573,6 +1578,8 @@ public final class WithheldBypass {
         String normalized = normalizeOperationName(opName);
         return "HomeTimeline".equals(normalized)
                 || "HomeLatestTimeline".equals(normalized)
+                || "HomeTimelineLatest".equals(normalized)
+                || "HomeTimelineSubscriptions".equals(normalized)
                 || "FollowingTimeline".equals(normalized)
                 || "RankedFollowingTimeline".equals(normalized)
                 || "ForYouTimeline".equals(normalized);
@@ -1590,12 +1597,18 @@ public final class WithheldBypass {
         if (path != null && (path.startsWith("/2/search/adaptive")
                 || path.endsWith("/ListLatestTweetsTimeline")
                 || path.endsWith("/ListTweetsTimeline")
+                || path.endsWith("/ListsTimelineQuery")
+                || path.endsWith("/ListsTimeline")
+                || path.endsWith("/SearchTimelineQuery")
                 || path.endsWith("/SearchTimeline"))) {
             return true;
         }
-        String normalized = normalizeOperationName(opName);
+        String effectiveOp = opName != null ? opName : extractGraphQlOperationName(path, null, null, null);
+        String normalized = normalizeOperationName(effectiveOp);
         return "ListLatestTweetsTimeline".equals(normalized)
                 || "ListTweetsTimeline".equals(normalized)
+                || "ListsTimeline".equals(normalized)
+                || "ListTimeline".equals(normalized)
                 || "SearchTimeline".equals(normalized);
     }
 
@@ -1616,6 +1629,8 @@ public final class WithheldBypass {
                 || "ProfilePosts".equals(normalized)
                 || "ProfileTweets".equals(normalized)
                 || "UserArticlesTweets".equals(normalized)
+                || (normalized.startsWith("UserProfile") && normalized.contains("Timeline"))
+                || (normalized.startsWith("ProfileUser") && normalized.contains("Timeline"))
                 || (normalized.startsWith("User") && (normalized.contains("Tweets") || normalized.contains("Posts") || normalized.contains("Media")));
     }
 
