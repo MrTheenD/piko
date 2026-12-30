@@ -160,7 +160,7 @@ val newXBypassWithheldStandalonePatch =
 
         val debugLogging by booleanOption(
             key = "debugLogging",
-            default = true,
+            default = false,
             title = "Export diagnostic logs to Downloads",
             description =
                 "Writes redacted GraphQL/relay routing traces to Downloads/withheld_bypass_*.txt " +
@@ -195,11 +195,11 @@ val newXBypassWithheldStandalonePatch =
                     name = "defaultFallbackUrl",
                 ).method.returnEarly(configuredFallbackUrl)
             }
-            if (debugLogging == false) {
+            if (debugLogging == true) {
                 Fingerprint(
                     definingClass = WITHHELD_BYPASS_DESCRIPTOR,
                     name = "defaultDebugLogging",
-                ).method.returnEarly(false)
+                ).method.returnEarly(true)
             }
 
             val buildMethod = OkHttpBuilderBuildFingerprint.method
