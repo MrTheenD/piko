@@ -952,6 +952,30 @@ public final class WithheldBypass {
 
             Response relayed = tryRelay(chain, request, relayBase);
             Response response = relayed != null ? relayed : chain.proceed(request);
+            if (defaultDebugLogging() && !isTelemetryOrRoutinePath(path)) {
+                boolean wouldPre = shouldPreRelay(request, host, path, origUrl);
+                if (response.isSuccessful() && isPatchableGraphQlResponse(origUrl, response)) {
+                    try {
+                        String peeked = readPeekedBodyUtf8(response, MAX_JSON_BYTES);
+                        debugLog("FULL-RELAY", request.method() + " " + host + path
+                                + " relayed=" + (relayed != null)
+                                + " code=" + response.code()
+                                + " wouldPreRelay=" + wouldPre
+                                + " " + summarizeTimelinePayload(peeked));
+                    } catch (Throwable ex) {
+                        debugLog("FULL-RELAY", request.method() + " " + host + path
+                                + " relayed=" + (relayed != null)
+                                + " code=" + response.code()
+                                + " wouldPreRelay=" + wouldPre
+                                + " peekErr=" + ex.getClass().getSimpleName());
+                    }
+                } else {
+                    debugLog("FULL-RELAY", request.method() + " " + host + path
+                            + " relayed=" + (relayed != null)
+                            + " code=" + response.code()
+                            + " wouldPreRelay=" + wouldPre);
+                }
+            }
             return maybePatchGraphQlResponse(origUrl, response);
         }
     }
