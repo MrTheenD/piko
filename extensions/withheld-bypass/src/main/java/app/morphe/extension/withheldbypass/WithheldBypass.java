@@ -936,6 +936,7 @@ public final class WithheldBypass {
         if (!isPatchableGraphQlResponse(origUrl, directResp)) {
             return directResp;
         }
+        ResponseBody body = directResp.body();
         String rawJson;
         try {
             rawJson = readPeekedBodyUtf8(directResp, MAX_JSON_BYTES);
