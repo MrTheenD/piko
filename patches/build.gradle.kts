@@ -1,5 +1,5 @@
 group = "mrtheend"
-version = "1.0.6"
+version = "1.0.7"
 
 val smaliRevision = libs.versions.smali.get()
 configurations.configureEach {
