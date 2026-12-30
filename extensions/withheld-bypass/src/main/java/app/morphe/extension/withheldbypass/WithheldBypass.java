@@ -34,19 +34,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import android.content.ContentValues;
-import android.content.Context;
-import android.net.Uri;
-import android.os.Environment;
-import android.provider.MediaStore;
 import android.util.Log;
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.OutputStream;
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import okhttp3.CertificatePinner;
 import okhttp3.Credentials;
 import okhttp3.HttpUrl;
@@ -175,7 +163,7 @@ public final class WithheldBypass {
     }
 
     static boolean defaultSelectiveRelay() {
-        return true;
+        return false;
     }
 
     static String defaultProxyUrl() {
@@ -184,181 +172,6 @@ public final class WithheldBypass {
 
     static String defaultFallbackUrl() {
         return DEFAULT_FALLBACK_URL;
-    }
-
-    static boolean defaultDebugLogging() {
-        return false;
-    }
-
-    private static volatile ExecutorService debugLogExecutor;
-    private static volatile Uri debugLogUri;
-    private static volatile File debugLogFallbackFile;
-    private static volatile boolean debugLogInitAttempted;
-    private static volatile String debugLogSessionName;
-
-    private static void debugLog(String tag, String message) {
-        if (!defaultDebugLogging()) {
-            return;
-        }
-        String ts = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
-        final String line = ts + " [" + tag + "] " + message + "\n";
-        try {
-            Log.i("WithheldBypass", "[" + tag + "] " + message);
-        } catch (Throwable ignored) {
-        }
-        try {
-            ExecutorService exec = debugLogExecutor;
-            if (exec == null) {
-                synchronized (WithheldBypass.class) {
-                    if (debugLogExecutor == null) {
-                        debugLogExecutor = Executors.newSingleThreadExecutor();
-                    }
-                    exec = debugLogExecutor;
-                }
-            }
-            exec.execute(() -> appendDebugLogLine(line));
-        } catch (Throwable ignored) {
-        }
-    }
-
-    private static void appendDebugLogLine(String line) {
-        try {
-            Context ctx = getApplicationContextReflective();
-            if (ctx == null) {
-                return;
-            }
-            if (!debugLogInitAttempted) {
-                debugLogInitAttempted = true;
-                String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
-                debugLogSessionName = "withheld_bypass_" + stamp + ".txt";
-                try {
-                    ContentValues cv = new ContentValues();
-                    cv.put(MediaStore.MediaColumns.DISPLAY_NAME, debugLogSessionName);
-                    cv.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
-                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-                    debugLogUri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
-                } catch (Throwable ignored) {
-                    debugLogUri = null;
-                }
-                if (debugLogUri == null) {
-                    File ext = ctx.getExternalFilesDir(null);
-                    if (ext != null) {
-                        debugLogFallbackFile = new File(ext, debugLogSessionName);
-                    }
-                }
-            }
-            byte[] bytes = line.getBytes(StandardCharsets.UTF_8);
-            Uri uri = debugLogUri;
-            if (uri != null) {
-                try (OutputStream out = ctx.getContentResolver().openOutputStream(uri, "wa")) {
-                    if (out != null) {
-                        out.write(bytes);
-                        out.flush();
-                        return;
-                    }
-                }
-            }
-            File fallback = debugLogFallbackFile;
-            if (fallback != null) {
-                try (FileOutputStream fos = new FileOutputStream(fallback, true)) {
-                    fos.write(bytes);
-                    fos.flush();
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-    }
-
-    @Nullable
-    private static Context getApplicationContextReflective() {
-        try {
-            Class<?> at = Class.forName("android.app.ActivityThread");
-            Object app = at.getMethod("currentApplication").invoke(null);
-            if (app instanceof Context) {
-                return (Context) app;
-            }
-        } catch (Throwable ignored) {
-        }
-        return null;
-    }
-
-    private static String extractTypenamesSummary(@Nullable String json) {
-        if (json == null || json.isEmpty()) {
-            return "[]";
-        }
-        StringBuilder sb = new StringBuilder("[");
-        int idx = 0;
-        int count = 0;
-        String needle = "\"__typename\":\"";
-        while (count < 8 && (idx = json.indexOf(needle, idx)) != -1) {
-            idx += needle.length();
-            int end = json.indexOf('"', idx);
-            if (end == -1) break;
-            if (count > 0) sb.append(',');
-            sb.append(json, idx, Math.min(end, idx + 40));
-            idx = end + 1;
-            count++;
-        }
-        sb.append(']');
-        return sb.toString();
-    }
-
-    static String summarizeTimelinePayload(@Nullable String json) {
-        if (json == null || json.isEmpty()) {
-            return "jsonLen=0 tweets=0 tombstones=0 users=0 withheldMeta=0 countries=[]";
-        }
-        int tweets = countOccurrences(json, "\"__typename\":\"Tweet\"")
-                + countOccurrences(json, "\"__typename\":\"TweetWithVisibilityResults\"");
-        int tombstones = countOccurrences(json, "\"__typename\":\"TweetTombstone\"")
-                + countOccurrences(json, "\"__typename\":\"TweetUnavailable\"");
-        int users = countOccurrences(json, "\"__typename\":\"User\"");
-        int withheldMeta = 0;
-        java.util.LinkedHashSet<String> countries = new java.util.LinkedHashSet<>();
-        String key = "\"withheld_in_countries\"";
-        int idx = 0;
-        while ((idx = json.indexOf(key, idx)) != -1) {
-            idx += key.length();
-            int colon = json.indexOf(':', idx);
-            if (colon == -1) break;
-            int p = colon + 1;
-            while (p < json.length() && Character.isWhitespace(json.charAt(p))) p++;
-            if (p < json.length() && json.charAt(p) == '[') {
-                int close = json.indexOf(']', p + 1);
-                if (close > p) {
-                    String inner = json.substring(p + 1, close).trim();
-                    if (!inner.isEmpty()) {
-                        withheldMeta++;
-                        int q = 0;
-                        while (countries.size() < 10 && (q = inner.indexOf('"', q)) != -1) {
-                            int qEnd = inner.indexOf('"', q + 1);
-                            if (qEnd == -1) break;
-                            String code = inner.substring(q + 1, qEnd).trim();
-                            if (!code.isEmpty() && code.length() <= 6) {
-                                countries.add(code);
-                            }
-                            q = qEnd + 1;
-                        }
-                    }
-                    idx = close + 1;
-                }
-            }
-        }
-        return "jsonLen=" + json.length()
-                + " tweets=" + tweets
-                + " tombstones=" + tombstones
-                + " users=" + users
-                + " withheldMeta=" + withheldMeta
-                + " countries=" + countries;
-    }
-
-    private static int countOccurrences(String haystack, String needle) {
-        int count = 0;
-        int idx = 0;
-        while ((idx = haystack.indexOf(needle, idx)) != -1) {
-            count++;
-            idx += needle.length();
-        }
-        return count;
     }
 
     static String getRelayUrl() {
@@ -768,14 +581,6 @@ public final class WithheldBypass {
                 }
             }
             interceptors.add(insertAt, target);
-            if (defaultDebugLogging()) {
-                StringBuilder names = new StringBuilder();
-                for (int i = 0; i < interceptors.size(); i++) {
-                    if (i > 0) names.append(" -> ");
-                    names.append(interceptors.get(i).getClass().getSimpleName());
-                }
-                debugLog("INIT", "interceptors(" + interceptors.size() + ")=" + names);
-            }
             return;
         }
 
@@ -907,25 +712,8 @@ public final class WithheldBypass {
                         && shouldPreRelay(request, host, path, origUrl)) {
                     Response relayedResp = tryRelay(chain, request, relayBase);
                     if (relayedResp != null && relayedResp.isSuccessful()) {
-                        if (defaultDebugLogging() && isPatchableGraphQlResponse(origUrl, relayedResp)) {
-                            try {
-                                String peeked = readPeekedBodyUtf8(relayedResp, MAX_JSON_BYTES);
-                                debugLog("PRE-RELAY", request.method() + " " + host + path
-                                        + " code=" + relayedResp.code()
-                                        + " " + summarizeTimelinePayload(peeked));
-                            } catch (Throwable ex) {
-                                debugLog("PRE-RELAY", request.method() + " " + host + path
-                                        + " code=" + relayedResp.code()
-                                        + " peekErr=" + ex.getClass().getSimpleName());
-                            }
-                        } else {
-                            debugLog("PRE-RELAY", request.method() + " " + host + path
-                                    + " code=" + relayedResp.code());
-                        }
                         return maybePatchGraphQlResponse(origUrl, relayedResp);
                     }
-                    debugLog("PRE-RELAY", request.method() + " " + host + path
-                            + " code=" + (relayedResp != null ? relayedResp.code() : -1));
                     if (relayedResp != null) {
                         relayedResp.close();
                     }
@@ -954,30 +742,6 @@ public final class WithheldBypass {
 
             Response relayed = tryRelay(chain, request, relayBase);
             Response response = relayed != null ? relayed : chain.proceed(request);
-            if (defaultDebugLogging() && !isTelemetryOrRoutinePath(path)) {
-                boolean wouldPre = shouldPreRelay(request, host, path, origUrl);
-                if (response.isSuccessful() && isPatchableGraphQlResponse(origUrl, response)) {
-                    try {
-                        String peeked = readPeekedBodyUtf8(response, MAX_JSON_BYTES);
-                        debugLog("FULL-RELAY", request.method() + " " + host + path
-                                + " relayed=" + (relayed != null)
-                                + " code=" + response.code()
-                                + " wouldPreRelay=" + wouldPre
-                                + " " + summarizeTimelinePayload(peeked));
-                    } catch (Throwable ex) {
-                        debugLog("FULL-RELAY", request.method() + " " + host + path
-                                + " relayed=" + (relayed != null)
-                                + " code=" + response.code()
-                                + " wouldPreRelay=" + wouldPre
-                                + " peekErr=" + ex.getClass().getSimpleName());
-                    }
-                } else {
-                    debugLog("FULL-RELAY", request.method() + " " + host + path
-                            + " relayed=" + (relayed != null)
-                            + " code=" + response.code()
-                            + " wouldPreRelay=" + wouldPre);
-                }
-            }
             return maybePatchGraphQlResponse(origUrl, response);
         }
     }
@@ -1170,23 +934,12 @@ public final class WithheldBypass {
             @Nullable HttpUrl relayBase
     ) throws IOException {
         if (!isPatchableGraphQlResponse(origUrl, directResp)) {
-            if (isGraphQlPath(origUrl.encodedPath())) {
-                ResponseBody b = directResp.body();
-                debugLog("DIRECT-SKIP", request.method() + " " + origUrl.host() + origUrl.encodedPath()
-                        + " code=" + directResp.code()
-                        + " ct=" + (b != null ? b.contentType() : null)
-                        + " ce=" + directResp.header("Content-Encoding")
-                        + " len=" + (b != null ? b.contentLength() : -2));
-            }
             return directResp;
         }
-        ResponseBody body = directResp.body();
         String rawJson;
         try {
             rawJson = readPeekedBodyUtf8(directResp, MAX_JSON_BYTES);
         } catch (IOException | RuntimeException ex) {
-            debugLog("DIRECT-PEEK-ERR", request.method() + " " + origUrl.encodedPath()
-                    + " err=" + ex.getClass().getSimpleName() + ":" + ex.getMessage());
             return directResp;
         }
 
@@ -1202,31 +955,10 @@ public final class WithheldBypass {
         );
 
         boolean activeSignal = hasActiveWithheldSignal(rawJson, path);
-        boolean userProfOp = isUserProfileTimelineOperation(path, opName);
-        boolean cursorPresent = hasCursorVar(origUrl, bodyVars);
-        boolean hasContent = hasTimelinePostContent(rawJson);
-        boolean replayable = isReplayable(request);
         boolean emptyProfileTimeline = !activeSignal
                 && relayBase != null
-                && replayable
+                && isReplayable(request)
                 && shouldReplayEmptyUserTimeline(path, opName, origUrl, bodyVars, rawJson);
-
-        debugLog("DIRECT", request.method() + " " + path
-                + " op=" + opName
-                + " qOp=" + origUrl.queryParameter("operationName")
-                + " hdrOp=" + firstNonEmptyHeader(request, "X-APOLLO-OPERATION-NAME", "X-GraphQL-Operation-Name")
-                + " bodyOp=" + bodyOpName
-                + " keys=" + extractLookupKeys(origUrl, bodyVars)
-                + " code=" + directResp.code()
-                + " ce=" + directResp.header("Content-Encoding")
-                + " jsonLen=" + rawJson.length()
-                + " replayable=" + replayable
-                + " sig=" + activeSignal
-                + " profOp=" + userProfOp
-                + " cursor=" + cursorPresent
-                + " hasContent=" + hasContent
-                + " emptyReplay=" + emptyProfileTimeline
-                + " types=" + extractTypenamesSummary(rawJson));
 
         if (!activeSignal && !emptyProfileTimeline) {
             return directResp;
@@ -1239,27 +971,6 @@ public final class WithheldBypass {
         if (relayBase != null && isReplayable(request)) {
             Response relayedResp = tryRelay(chain, request, relayBase);
             if (relayedResp != null && relayedResp.isSuccessful()) {
-                if (defaultDebugLogging() && isPatchableGraphQlResponse(origUrl, relayedResp)) {
-                    try {
-                        String peeked = readPeekedBodyUtf8(relayedResp, MAX_JSON_BYTES);
-                        debugLog("REPLAY", request.method() + " " + path
-                                + " op=" + opName
-                                + " reason=" + (activeSignal ? "signal" : "emptyProfile")
-                                + " relayCode=" + relayedResp.code()
-                                + " " + summarizeTimelinePayload(peeked));
-                    } catch (Throwable ex) {
-                        debugLog("REPLAY", request.method() + " " + path
-                                + " op=" + opName
-                                + " reason=" + (activeSignal ? "signal" : "emptyProfile")
-                                + " relayCode=" + relayedResp.code()
-                                + " peekErr=" + ex.getClass().getSimpleName());
-                    }
-                } else {
-                    debugLog("REPLAY", request.method() + " " + path
-                            + " op=" + opName
-                            + " reason=" + (activeSignal ? "signal" : "emptyProfile")
-                            + " relayCode=" + relayedResp.code());
-                }
                 if (emptyProfileTimeline) {
                     try {
                         String relayedJson = readPeekedBodyUtf8(relayedResp, MAX_JSON_BYTES);

@@ -11,7 +11,6 @@ import app.morphe.patcher.patch.AppTarget
 import app.morphe.patcher.patch.Compatibility
 import app.morphe.patcher.patch.InstallerType
 import app.morphe.patcher.patch.PatchAvailability
-import app.morphe.patcher.patch.booleanOption
 import app.morphe.patcher.patch.mutableClassDefBy
 import app.morphe.patcher.patch.patch
 import app.morphe.patcher.patch.stringOption
@@ -100,8 +99,7 @@ val newXBypassWithheldStandalonePatch =
         name = "NewX: Bypass withheld restrictions",
         description =
             "Standalone patch to unblock country-withheld posts, timelines, replies, profiles, " +
-                "searches, media, and Spaces in NewX via serverless API relay, per-app proxy, " +
-                "or fallback API without a system VPN.",
+                "searches, and Spaces in NewX by routing X API traffic through your relay without a system VPN.",
         default = true,
     ) {
         compatibleWith(COMPATIBILITY_NEW_X)
@@ -126,15 +124,6 @@ val newXBypassWithheldStandalonePatch =
             trimmed.isEmpty() || trimmed.startsWith("http://") || trimmed.startsWith("https://")
         }
 
-        val selectiveRelay by booleanOption(
-            key = "selectiveRelay",
-            default = true,
-            title = "Selective on-demand relay",
-            description =
-                "Routes normal traffic directly and uses your relay for silent-omission feeds, " +
-                    "withheld content, or blocked Spaces.",
-        )
-
         val proxyUrl by stringOption(
             key = "proxyUrl",
             default = "",
@@ -158,15 +147,6 @@ val newXBypassWithheldStandalonePatch =
             trimmed.isEmpty() || trimmed.startsWith("http://") || trimmed.startsWith("https://")
         }
 
-        val debugLogging by booleanOption(
-            key = "debugLogging",
-            default = false,
-            title = "Export diagnostic logs to Downloads",
-            description =
-                "Writes redacted GraphQL/relay routing traces to Downloads/withheld_bypass_*.txt " +
-                    "and logcat (no tokens, cookies, or post text).",
-        )
-
         execute {
             val configuredRelayUrl = relayUrl?.trim().orEmpty()
             if (configuredRelayUrl != DEFAULT_RELAY_URL) {
@@ -174,12 +154,6 @@ val newXBypassWithheldStandalonePatch =
                     definingClass = WITHHELD_BYPASS_DESCRIPTOR,
                     name = "defaultRelayUrl",
                 ).method.returnEarly(configuredRelayUrl)
-            }
-            if (selectiveRelay == false) {
-                Fingerprint(
-                    definingClass = WITHHELD_BYPASS_DESCRIPTOR,
-                    name = "defaultSelectiveRelay",
-                ).method.returnEarly(false)
             }
             val configuredProxyUrl = proxyUrl?.trim().orEmpty()
             if (configuredProxyUrl.isNotEmpty()) {
@@ -194,12 +168,6 @@ val newXBypassWithheldStandalonePatch =
                     definingClass = WITHHELD_BYPASS_DESCRIPTOR,
                     name = "defaultFallbackUrl",
                 ).method.returnEarly(configuredFallbackUrl)
-            }
-            if (debugLogging == true) {
-                Fingerprint(
-                    definingClass = WITHHELD_BYPASS_DESCRIPTOR,
-                    name = "defaultDebugLogging",
-                ).method.returnEarly(true)
             }
 
             val buildMethod = OkHttpBuilderBuildFingerprint.method

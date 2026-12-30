@@ -279,7 +279,7 @@ public final class WithheldBypassTest {
         assertEquals(0, parsed.getJSONArray("withheld_in_countries").length());
         assertEquals("[Unblocked]:\nRestored reply text", parsed.getJSONObject("tombstone").getJSONObject("text").getString("text"));
         assertEquals(WithheldBypass.DEFAULT_RELAY_URL, WithheldBypass.defaultRelayUrl());
-        assertTrue(WithheldBypass.defaultSelectiveRelay());
+        assertFalse(WithheldBypass.defaultSelectiveRelay());
     }
 
     @Test
